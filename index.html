@@ -22,6 +22,16 @@
   #best{margin-left:auto;font-size:14px;white-space:nowrap}
   #wind{position:absolute;top:56px;left:12px;background:rgba(255,255,255,.9);border-radius:999px;
         padding:6px 14px;font-size:16px;font-weight:bold;z-index:2;pointer-events:none;white-space:nowrap}
+  #shoeInfo{position:absolute;top:98px;left:12px;background:rgba(255,255,255,.85);border-radius:999px;
+        padding:5px 14px;font-size:14px;z-index:2;pointer-events:none;white-space:nowrap}
+  #recordBanner{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%) rotate(-4deg);
+        background:linear-gradient(180deg,#fff3b0,#ffd94d);border:5px solid #d99a00;border-radius:22px;
+        padding:22px 44px;font-size:44px;font-weight:bold;color:#7a4a00;text-align:center;z-index:4;
+        box-shadow:0 10px 30px rgba(0,0,0,.3);pointer-events:none;display:none;white-space:nowrap}
+  #recordBanner.show{display:block;animation:recordPop .45s ease-out}
+  @keyframes recordPop{0%{transform:translate(-50%,-50%) rotate(-4deg) scale(.4);opacity:0}
+        60%{transform:translate(-50%,-50%) rotate(-4deg) scale(1.12);opacity:1}
+        100%{transform:translate(-50%,-50%) rotate(-4deg) scale(1);opacity:1}}
   #msg{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:rgba(255,255,255,.92);
        border-radius:14px;padding:8px 18px;font-size:24px;font-weight:bold;text-align:center;z-index:2;
        box-shadow:0 3px 10px rgba(0,0,0,.15);pointer-events:none;white-space:nowrap;display:none}
@@ -49,9 +59,12 @@
     <b>👟 ブランコ靴とばし</b>
     <button class="smallbtn" id="shoeBtn"></button>
     <span id="best"></span>
+    <button class="smallbtn" id="soundBtn"></button>
     <button class="smallbtn" id="landscapeBtn">横画面にする</button>
   </div>
   <div id="wind"></div>
+  <div id="shoeInfo"></div>
+  <div id="recordBanner"></div>
   <div id="msg"></div>
   <div id="dist"></div>
   <div id="btns">
@@ -70,7 +83,8 @@ const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 const stageEl=document.getElementById('stage'),msgEl=document.getElementById('msg'),
       distEl=document.getElementById('dist'),bestEl=document.getElementById('best'),
       launchBtn=document.getElementById('launch'),shoeBtn=document.getElementById('shoeBtn'),
-      windEl=document.getElementById('wind'),
+      windEl=document.getElementById('wind'),shoeInfoEl=document.getElementById('shoeInfo'),
+      recordBannerEl=document.getElementById('recordBanner'),soundBtn=document.getElementById('soundBtn'),
       landscapeBtn=document.getElementById('landscapeBtn'),rotateHintEl=document.getElementById('rotateHint');
 const W=960,H=540;              // 論理サイズ（横画面固定）
 let DPR=1;
@@ -124,7 +138,7 @@ const OMEGA=3.4;               // 360°回転の角速度 rad/s（約1.85秒で1
 const BASE_SPEED=15.5;         // 発射速度 m/s（振れ幅は常に最大）
 let state='swing';             // swing | fly | done
 let theta=0;                   // 支点から見た座席の角度。0=真下、+で右→上→左へ回る
-let shoe=null,camX=-9.4,particles=[],verdict='';
+let shoe=null,camX=-9.4,camY=0,particles=[],verdict='';
 let best=+(localStorage.getItem('kutsutobashi_best')||0);
 let worstRaw=localStorage.getItem('kutsutobashi_worst');
 let worst=(worstRaw===null?null:+worstRaw);
@@ -135,21 +149,35 @@ function showBest(){
   bestEl.textContent=parts.join('　');
 }
 showBest();
-let wind=0;                    // m/s、正=右向き。毎回ランダム
-function rollWind(){
-  wind=Math.round((Math.random()*10-5)*10)/10;
+let wind=0,windTarget=0,windTimer=0;   // m/s、正=右向き。常に気まぐれに変化する
+function showWind(){
   windEl.textContent=Math.abs(wind)<0.3?'風：ほぼ無風'
     :'風：'+(wind>0?'→':'←')+' '+Math.abs(wind).toFixed(1)+' m/s';
 }
+function rollWind(){
+  wind=windTarget=Math.round((Math.random()*10-5)*10)/10;
+  windTimer=1.2+Math.random()*1.6;
+  showWind();
+}
+function stepWind(dt){
+  windTimer-=dt;
+  if(windTimer<=0){                       // 数秒ごとに新しい風向き・強さへ
+    windTarget=Math.round((Math.random()*10-5)*10)/10;
+    windTimer=1.2+Math.random()*1.6;
+  }
+  wind+=(windTarget-wind)*Math.min(1,dt*1.2);   // 滑らかに移り変わる
+  showWind();
+}
 const SHOES=[
-  {id:'normal', label:'👟 ノーマル靴',   speed:1.00,wind:1.0,bounce:0.42,bounceVx:0.55,roll:0.06,keep:0.90,color:'#e85447'},
-  {id:'light',  label:'👟 かるい靴',     speed:1.05,wind:1.45,bounce:0.50,bounceVx:0.60,roll:0.03,keep:0.82,color:'#3aa0d8'},
-  {id:'heavy',  label:'👟 おもい靴',     speed:0.93,wind:0.4,bounce:0.25,bounceVx:0.70,roll:0.20,keep:0.96,color:'#5a4a7a'},
-  {id:'bounce', label:'👟 バウンド靴',   speed:0.95,wind:1.0,bounce:0.68,bounceVx:0.72,roll:0.08,keep:0.88,color:'#f2a007'},
-  {id:'slide',  label:'👟 すべる靴',     speed:1.00,wind:0.9,bounce:0.30,bounceVx:0.70,roll:0.32,keep:0.90,color:'#1fa08a'},
+  {id:'normal', label:'👟 ノーマル靴',   speed:1.00,wind:1.0,bounce:0.42,bounceVx:0.55,roll:0.06,keep:0.90,color:'#e85447',trait:'特性：バランス型。クセなし'},
+  {id:'light',  label:'👟 かるい靴',     speed:1.05,wind:1.45,bounce:0.50,bounceVx:0.60,roll:0.03,keep:0.82,color:'#3aa0d8',trait:'特性：初速+5%・風の影響1.45倍。追い風で大化け、向かい風に弱い'},
+  {id:'heavy',  label:'👟 おもい靴',     speed:0.93,wind:0.4,bounce:0.25,bounceVx:0.70,roll:0.20,keep:0.96,color:'#5a4a7a',trait:'特性：初速-7%・風の影響0.4倍・突破時の減速小。安定型'},
+  {id:'bounce', label:'👟 バウンド靴',   speed:0.95,wind:1.0,bounce:0.68,bounceVx:0.72,roll:0.08,keep:0.88,color:'#f2a007',trait:'特性：よく跳ねる。着地後も跳ねて距離を稼ぐ'},
+  {id:'slide',  label:'👟 すべる靴',     speed:1.00,wind:0.9,bounce:0.30,bounceVx:0.70,roll:0.32,keep:0.90,color:'#1fa08a',trait:'特性：着地後に長く滑る。低い角度向き'},
 ];
 let shoeIdx=Math.max(0,SHOES.findIndex(x=>x.id===localStorage.getItem('kutsutobashi_shoe')));
-function showShoe(){shoeBtn.textContent=SHOES[shoeIdx].label+' ▾';}
+function showShoe(){shoeBtn.textContent=SHOES[shoeIdx].label+' ▾';
+  shoeInfoEl.textContent=SHOES[shoeIdx].label.replace('👟 ','')+'　'+SHOES[shoeIdx].trait;}
 showShoe();
 shoeBtn.onclick=()=>{
   if(state==='fly')return;
@@ -159,9 +187,61 @@ shoeBtn.onclick=()=>{
 };
 function showMsg(t){msgEl.textContent=t;msgEl.style.display=t?'':'none';}
 
+// ---- sound: synthesized effects, no audio files ----
+let soundOn=localStorage.getItem('kutsutobashi_sound')!=='off';
+let audioCtx=null;
+function showSound(){soundBtn.textContent=soundOn?'🔊 音あり':'🔇 音なし';}
+showSound();
+soundBtn.onclick=()=>{
+  soundOn=!soundOn;
+  localStorage.setItem('kutsutobashi_sound',soundOn?'on':'off');
+  showSound();
+  if(soundOn)sfx('click');
+};
+function ensureAudio(){
+  if(!soundOn)return null;
+  try{
+    if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==='suspended')audioCtx.resume();
+    return audioCtx;
+  }catch(e){return null;}
+}
+function tone(freq0,freq1,dur,type,vol,delay=0){
+  const ac=ensureAudio();if(!ac)return;
+  const t=ac.currentTime+delay;
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(freq0,t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(30,freq1),t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur+0.02);
+}
+function noiseSweep(dur,vol){
+  const ac=ensureAudio();if(!ac)return;
+  const t=ac.currentTime,len=Math.floor(ac.sampleRate*dur);
+  const buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+  const src=ac.createBufferSource();src.buffer=buf;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.Q.value=1.2;
+  f.frequency.setValueAtTime(400,t);
+  f.frequency.exponentialRampToValueAtTime(2400,t+dur*0.7);
+  const g=ac.createGain();g.gain.setValueAtTime(vol,t);
+  g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+  src.connect(f).connect(g).connect(ac.destination);src.start(t);
+}
+function sfx(kind){
+  if(!soundOn)return;
+  if(kind==='launch')noiseSweep(0.45,0.25);
+  else if(kind==='power'){noiseSweep(0.6,0.3);tone(660,1320,0.35,'triangle',0.18,0.05);}
+  else if(kind==='bounce')tone(160,70,0.14,'sine',0.22);
+  else if(kind==='break'){noiseSweep(0.25,0.3);tone(220,60,0.25,'square',0.10);}
+  else if(kind==='record'){[523,659,784,1047].forEach((f,i)=>tone(f,f,0.28,'triangle',0.2,i*0.11));}
+  else if(kind==='click')tone(880,880,0.07,'triangle',0.12);
+}
+
 function reset(){
-  state='swing';theta=0;shoe=null;camX=-9.4;particles=[];verdict='';
+  state='swing';theta=0;shoe=null;camX=-9.4;camY=0;particles=[];verdict='';
   distEl.textContent='';showMsg('');
+  recordBannerEl.classList.remove('show');
   launchBtn.textContent='発射！';launchBtn.disabled=false;
   rollWind();
 }
@@ -204,6 +284,7 @@ function launch(){
     vy:-diry*(2+Math.random()*4)+(Math.random()-0.5)*2,life:0.55,c:power?'#ffb300':'#ffffff'});
   state='fly';
   launchBtn.disabled=true;
+  sfx(power?'power':'launch');
 }
 launchBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();launch();});
 stageEl.addEventListener('pointerdown',e=>{
@@ -220,10 +301,16 @@ const PARK_L=-4,PARK_R=28;   // 公園の敷地。左はすぐ公園外、右は
 const OBST=[{x:-84,type:'house'},{x:-68,type:'building'},{x:-54,type:'tree'},{x:-42,type:'sign'},{x:-30,type:'house'},
             {x:30,type:'house'},{x:42,type:'sign'},{x:54,type:'tree'},{x:68,type:'building'},{x:84,type:'house'}];
 const OBST_H={house:4.6,sign:3.6,tree:5.6,building:8.8};
+// scenery zones by distance. Right: park -> town -> river -> rice fields -> mountains.
+// Left: residential -> school/factory -> railway -> sea.
+const ZONES=[[-999,-94,'sea'],[-94,-64,'rail'],[-64,-34,'factory'],[-34,-4,'town'],
+             [-4,28,'park'],[28,58,'town'],[58,86,'river'],[86,118,'rice'],[118,999,'mountain']];
+const zoneAt=wx=>{for(const z of ZONES)if(wx>=z[0]&&wx<z[1])return z[2];return 'town';};
 
 function step(dt){
   if(pausedByPortrait)return;
   theta=(theta+OMEGA*dt)%(Math.PI*2);   // 発射後も少年は回り続ける（ギャグ）
+  stepWind(dt);
   if(state==='fly'&&shoe){
     const prevX=shoe.x;
     shoe.trail.unshift({x:shoe.x,y:shoe.y,rot:shoe.rot});
@@ -238,11 +325,12 @@ function step(dt){
         for(let i=0;i<16;i++)particles.push({x:o.x,y:shoe.y,vx:dir*(Math.random()*4-0.3),
           vy:Math.random()*4-1,life:0.8,c:o.type==='tree'?'#4a9e4a':'#c9a86a'});
         showMsg(o.type==='tree'?'木を突破！':o.type==='sign'?'看板を突破！':o.type==='house'?'家を突破！':'建物を突破！');
+        sfx('break');
       }
     }
     if(shoe.y<=0.12&&shoe.vy<0){
       shoe.y=0.12;
-      if(Math.abs(shoe.vy)>2.2){shoe.vy=-shoe.vy*shoe.spec.bounce;shoe.vx*=shoe.spec.bounceVx;shoe.vr*=-0.6;}
+      if(Math.abs(shoe.vy)>2.2){shoe.vy=-shoe.vy*shoe.spec.bounce;shoe.vx*=shoe.spec.bounceVx;shoe.vr*=-0.6;sfx('bounce');}
       else{shoe.vy=0;shoe.vx*=Math.pow(shoe.spec.roll,dt);shoe.vr=shoe.vx*1.5;} // roll / slide
     }
     distEl.textContent=shoe.x.toFixed(1)+' m';   // 左へ飛べばマイナス表示
@@ -256,11 +344,21 @@ function step(dt){
                   d<14?'判定：地上滑走部門':d<20?'判定：公園内記録':d<26?'判定：なかなかの飛距離':
                   d<32?'判定：靴とばし有段者':d<55?'判定：公園外到達':'判定：区域外飛行（要・靴の回収）';
         showMsg(verdict+'　'+d.toFixed(1)+'m');
+        const records=[];
         if(d>best){best=d;localStorage.setItem('kutsutobashi_best',best);
-          msgEl.textContent+='　★最高記録更新';}
+          if(d>0)records.push('★ 最高記録更新！ '+d.toFixed(1)+'m');}
         if(worst===null||d<worst){worst=d;localStorage.setItem('kutsutobashi_worst',worst);
-          msgEl.textContent+='　★最低記録更新';}
+          if(d<0)records.push('★ 最低記録更新！ '+d.toFixed(1)+'m');}
         showBest();
+        if(records.length){
+          recordBannerEl.innerHTML=records.join('<br>');
+          recordBannerEl.classList.remove('show');
+          void recordBannerEl.offsetWidth;      // restart the pop animation
+          recordBannerEl.classList.add('show');
+          clearTimeout(recordBannerEl._timer);
+          recordBannerEl._timer=setTimeout(()=>recordBannerEl.classList.remove('show'),2800);
+          sfx('record');
+        }
         launchBtn.textContent='もう一回';launchBtn.disabled=false;
       }
     }
@@ -274,8 +372,10 @@ function step(dt){
   }
   particles=particles.filter(p=>p.life>0);
   // camera（左へ飛んだときも追う）
-  const target=(state==='swing')?-8.6:(shoe?shoe.x-11:-8.6);
+  const target=(state==='swing')?-9.4:(shoe?shoe.x-12:-9.4);
   camX+=(target-camX)*Math.min(1,dt*3.5);
+  const targetY=(state==='fly'&&shoe)?Math.max(0,Math.min(250,(shoe.y-6)*40)):0;
+  camY+=(targetY-camY)*Math.min(1,dt*3.5);
 }
 
 // ---- drawing: flat 2D vector art, zoomed out ----
@@ -283,7 +383,7 @@ const hash=n=>{const v=Math.sin(n*127.1)*43758.5453;return v-Math.floor(v);};
 
 function draw(){
   const scale=40;                       // px per meter（引きの画角：横24mが見える）
-  const groundY=430;
+  const groundY=430+camY;
   const X=wx=>(wx-camX)*scale, Y=wy=>groundY-wy*scale;
   const viewL=camX, viewR=camX+W/scale;
   const line=(x1,y1,x2,y2,c,w)=>{ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';
@@ -318,7 +418,7 @@ function draw(){
   function signPost(wx,label){
     rectW(wx-0.09,0,0.18,2.6,'#7a7a7a');
     rectW(wx-1.1,2.6,2.2,1.0,'#2e7d4f');
-    ctx.fillStyle='#fff';ctx.font='bold 26px sans-serif';ctx.textAlign='center';
+    ctx.fillStyle='#fff';ctx.font='bold '+(label.length>2?19:26)+'px sans-serif';ctx.textAlign='center';
     ctx.fillText(label,X(wx),Y(3.05));
   }
   function slide(wx){
@@ -341,7 +441,7 @@ function draw(){
 
   // sky (flat bands) + sun + clouds
   ctx.fillStyle='#8fd3ff';ctx.fillRect(0,0,W,300);
-  ctx.fillStyle='#c4ecff';ctx.fillRect(0,300,W,groundY-300);
+  ctx.fillStyle='#c4ecff';ctx.fillRect(0,300,W,Math.max(0,groundY-300));
   circ(W-80,70,32,'#ffd94d');
   ctx.fillStyle='#ffffff';
   for(let i=0;i<7;i++){
@@ -349,11 +449,40 @@ function draw(){
     ctx.beginPath();ctx.ellipse(cx,cy,48,16,0,0,7);ctx.ellipse(cx+34,cy+5,34,13,0,0,7);ctx.fill();
   }
 
-  // distant layer (parallax): muted houses outside the park, muted trees inside
+  // distant layer (parallax), shaped by the zone it belongs to
   const bgX=wx=>(wx-camX*0.6)*scale;
   for(let wx=Math.floor((camX*0.6-10)/7)*7;wx<camX*0.6+W/scale+10;wx+=7){
-    const x=bgX(wx);if(x<-180||x>W+180)continue;
-    if(wx<PARK_L||wx>PARK_R){
+    const x=bgX(wx);if(x<-220||x>W+220)continue;
+    const zone=zoneAt(wx);
+    if(zone==='park'||zone==='rice'){
+      ctx.fillStyle='#8a7358';ctx.fillRect(x-5,groundY-58,10,58);
+      circ(x,groundY-92,42,'#8fbf8a');circ(x-32,groundY-70,30,'#a3cc9c');circ(x+32,groundY-70,30,'#a3cc9c');
+    }else if(zone==='mountain'||zone==='river'){
+      const mh=170+hash(wx*1.9)*130;
+      ctx.fillStyle=zone==='mountain'?'#7d9db8':'#9db8cc';
+      ctx.beginPath();ctx.moveTo(x-190,groundY);ctx.lineTo(x,groundY-mh);ctx.lineTo(x+190,groundY);
+      ctx.closePath();ctx.fill();
+      ctx.fillStyle='#ffffff';
+      ctx.beginPath();ctx.moveTo(x-26,groundY-mh+38);ctx.lineTo(x,groundY-mh);ctx.lineTo(x+26,groundY-mh+38);
+      ctx.lineTo(x+10,groundY-mh+30);ctx.lineTo(x,groundY-mh+42);ctx.lineTo(x-12,groundY-mh+30);
+      ctx.closePath();ctx.fill();
+    }else if(zone==='sea'){
+      ctx.fillStyle='#6fb7dd';ctx.fillRect(x-200,groundY-46,400,46);
+      ctx.fillStyle='#ffffff';
+      ctx.beginPath();ctx.moveTo(x-16,groundY-46);ctx.lineTo(x-16,groundY-84);ctx.lineTo(x+14,groundY-46);
+      ctx.closePath();ctx.fill();
+      ctx.fillStyle='#8a5a2b';ctx.fillRect(x-24,groundY-48,48,7);
+    }else if(zone==='factory'){
+      ctx.fillStyle='#b9c2c9';ctx.fillRect(x-90,groundY-92,180,92);
+      ctx.fillStyle='#9aa7b1';ctx.fillRect(x-70,groundY-168,22,84);ctx.fillRect(x+28,groundY-148,22,64);
+      ctx.fillStyle='rgba(255,255,255,.75)';
+      circ(x-59,groundY-182,15,'rgba(255,255,255,.75)');circ(x-46,groundY-200,19,'rgba(255,255,255,.6)');
+      circ(x+39,groundY-162,13,'rgba(255,255,255,.7)');
+    }else if(zone==='rail'){
+      ctx.fillStyle='#a8bcc6';ctx.fillRect(x-170,groundY-8,340,8);
+      for(const px of [-150,-50,50,150])ctx.fillRect(x+px,groundY-64,8,64);
+      ctx.fillStyle='#c9d6dd';ctx.fillRect(x-170,groundY-72,340,8);
+    }else{   // town
       const hh=78+hash(wx*1.3)*86, hw=88+hash(wx*2.1)*44;
       ctx.fillStyle=['#c9d6dd','#d8cfc0','#c4d4c8','#d3c8d8'][Math.abs(wx)%4];
       ctx.fillRect(x-hw/2,groundY-hh,hw,hh);
@@ -363,27 +492,71 @@ function draw(){
       ctx.fillStyle='rgba(255,255,255,.55)';
       for(let wy=groundY-hh+14;wy<groundY-18;wy+=26)
         for(let wxp=x-hw/2+12;wxp<x+hw/2-16;wxp+=26)ctx.fillRect(wxp,wy,13,15);
-    }else{
-      ctx.fillStyle='#8a7358';ctx.fillRect(x-5,groundY-58,10,58);
-      circ(x,groundY-92,42,'#8fbf8a');circ(x-32,groundY-70,30,'#a3cc9c');circ(x+32,groundY-70,30,'#a3cc9c');
     }
   }
 
-  // ground zones: park grass between PARK_L..PARK_R, sidewalk + road outside
-  ctx.fillStyle='#d8dde0';ctx.fillRect(0,groundY,W,34);                 // sidewalk
-  ctx.fillStyle='#565d66';ctx.fillRect(0,groundY+34,W,H-groundY-34);    // road
-  ctx.fillStyle='#8fd07a';                                               // park grass
-  ctx.fillRect(X(PARK_L),groundY,(PARK_R-PARK_L)*scale,H-groundY);
-  ctx.fillStyle='#79bd63';ctx.fillRect(X(PARK_L),groundY,(PARK_R-PARK_L)*scale,7);
-  ctx.fillStyle='#f2dfae';                                               // park path + sand
-  ctx.fillRect(X(PARK_L),groundY+44,(PARK_R-PARK_L)*scale,26);
-  ctx.beginPath();ctx.ellipse(X(0),groundY+12,2.3*scale,13,0,0,7);ctx.fill();
-  // road lane dashes + crosswalks at the park gates
-  ctx.fillStyle='#f5f5f5';
-  for(let wx=Math.floor(viewL/3)*3;wx<viewR;wx+=3){
-    if(wx+1.2>PARK_L&&wx<PARK_R)continue;
-    ctx.fillRect(X(wx),groundY+66,1.2*scale,6);
+  // ground by zone: each stretch of distance has its own surface
+  for(const [z0,z1,zone] of ZONES){
+    const gx0=Math.max(X(z0),-40),gx1=Math.min(X(z1),W+40);
+    if(gx1<=gx0)continue;
+    const gw=gx1-gx0;
+    if(zone==='park'){
+      ctx.fillStyle='#8fd07a';ctx.fillRect(gx0,groundY,gw,H-groundY);
+      ctx.fillStyle='#79bd63';ctx.fillRect(gx0,groundY,gw,7);
+      ctx.fillStyle='#f2dfae';ctx.fillRect(gx0,groundY+44,gw,26);
+      ctx.beginPath();ctx.ellipse(X(0),groundY+12,2.3*scale,13,0,0,7);ctx.fill();
+    }else if(zone==='town'){
+      ctx.fillStyle='#d8dde0';ctx.fillRect(gx0,groundY,gw,34);
+      ctx.fillStyle='#565d66';ctx.fillRect(gx0,groundY+34,gw,H-groundY-34);
+      ctx.fillStyle='#f5f5f5';
+      for(let wx=Math.floor(Math.max(z0,viewL)/3)*3;wx<Math.min(z1,viewR);wx+=3)
+        ctx.fillRect(X(wx),groundY+66,1.2*scale,6);
+    }else if(zone==='river'){
+      ctx.fillStyle='#7fbf6a';ctx.fillRect(gx0,groundY,gw,30);
+      ctx.fillStyle='#e8dcc0';ctx.fillRect(gx0,groundY+30,gw,16);
+      ctx.fillStyle='#4fa8d8';ctx.fillRect(gx0,groundY+46,gw,H-groundY-46);
+      ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=3;
+      for(let wx=Math.floor(Math.max(z0,viewL)/2)*2;wx<Math.min(z1,viewR);wx+=2){
+        ctx.beginPath();ctx.moveTo(X(wx),groundY+66+hash(wx)*22);
+        ctx.quadraticCurveTo(X(wx)+18,groundY+60+hash(wx)*22,X(wx)+38,groundY+66+hash(wx)*22);ctx.stroke();
+      }
+    }else if(zone==='rice'){
+      for(let wx=Math.floor(Math.max(z0,viewL)/4)*4;wx<Math.min(z1,viewR);wx+=4){
+        ctx.fillStyle=Math.abs(Math.round(wx/4))%3===0?'#e8d06a':(Math.abs(Math.round(wx/4))%2?'#8fd07a':'#6fbf5a');
+        ctx.fillRect(Math.max(X(wx),gx0),groundY,Math.min(4*scale,gx1-Math.max(X(wx),gx0)),H-groundY);
+      }
+      ctx.fillStyle='rgba(160,220,245,.55)';ctx.fillRect(gx0,groundY+52,gw,26);
+      ctx.fillStyle='#d8c9a0';ctx.fillRect(gx0,groundY+38,gw,8);
+    }else if(zone==='mountain'){
+      ctx.fillStyle='#6fae5f';ctx.fillRect(gx0,groundY,gw,H-groundY);
+      ctx.fillStyle='#a98a64';ctx.fillRect(gx0,groundY+40,gw,30);
+      ctx.fillStyle='#8d99a5';
+      for(let wx=Math.floor(Math.max(z0,viewL)/3)*3;wx<Math.min(z1,viewR);wx+=3)
+        circ(X(wx)+hash(wx*7)*30,groundY+18+hash(wx*3)*46,7+hash(wx)*8,'#8d99a5');
+    }else if(zone==='factory'){
+      ctx.fillStyle='#c9ced2';ctx.fillRect(gx0,groundY,gw,40);
+      ctx.fillStyle='#7d858d';ctx.fillRect(gx0,groundY+40,gw,H-groundY-40);
+      ctx.fillStyle='#f2c14e';
+      for(let wx=Math.floor(Math.max(z0,viewL)/4)*4;wx<Math.min(z1,viewR);wx+=4)
+        ctx.fillRect(X(wx),groundY+62,2*scale,5);
+    }else if(zone==='rail'){
+      ctx.fillStyle='#9a938a';ctx.fillRect(gx0,groundY,gw,H-groundY);
+      ctx.fillStyle='#6b4a2f';
+      for(let wx=Math.floor(Math.max(z0,viewL)*2)/2;wx<Math.min(z1,viewR);wx+=0.5)
+        ctx.fillRect(X(wx),groundY+52,10,30);
+      ctx.fillStyle='#d7dee3';ctx.fillRect(gx0,groundY+54,gw,5);ctx.fillRect(gx0,groundY+76,gw,5);
+    }else if(zone==='sea'){
+      ctx.fillStyle='#f2dfae';ctx.fillRect(gx0,groundY,gw,34);
+      ctx.fillStyle='#3f9fd0';ctx.fillRect(gx0,groundY+34,gw,H-groundY-34);
+      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=3;
+      for(let wx=Math.floor(Math.max(z0,viewL)/2.5)*2.5;wx<Math.min(z1,viewR);wx+=2.5){
+        ctx.beginPath();ctx.moveTo(X(wx),groundY+52+hash(wx*2)*30);
+        ctx.quadraticCurveTo(X(wx)+22,groundY+44+hash(wx*2)*30,X(wx)+46,groundY+52+hash(wx*2)*30);ctx.stroke();
+      }
+    }
   }
+  // crosswalks at the park gates
+  ctx.fillStyle='#f5f5f5';
   for(const gx of [PARK_L-2.2,PARK_R+0.6])
     for(let i=0;i<4;i++)ctx.fillRect(X(gx),groundY+40+i*17,1.6*scale,9);
   // grass tufts + flowers in the park
@@ -416,18 +589,18 @@ function draw(){
     }
   }
   const decorTown=hx=>{
-    if(hx<viewL-7||hx>viewR+7)return;
+    if(hx<viewL-7||hx>viewR+7||zoneAt(hx)!=='town')return;
     if(OBST.some(o=>Math.abs(o.x-hx)<6))return;
     const i=Math.abs(Math.round(hx))%5, kind=hash(hx*0.77);
     if(kind<0.55)house(hx,5.6,4.4,bodies[i],roofs[i]);
     else if(kind<0.8)shop(hx);
     else apartment(hx);
   };
-  for(let k=0;k<16;k++){decorTown(-9-8*k);decorTown(33+8*k);}
+  for(let k=0;k<8;k++){decorTown(-9-8*k);decorTown(33+8*k);}
   // utility poles + sagging wires along the road
   const poleXs=[];
   for(let px=Math.floor((viewL-12)/12)*12+2;px<viewR+12;px+=12)
-    if(px<PARK_L-1||px>PARK_R+1)poleXs.push(px);
+    if(zoneAt(px)==='town')poleXs.push(px);
   ctx.strokeStyle='rgba(60,60,60,.55)';ctx.lineWidth=2;
   for(let i=0;i<poleXs.length-1;i++){
     if(poleXs[i+1]-poleXs[i]>13)continue;
@@ -444,7 +617,7 @@ function draw(){
   // parked cars / vending machine / bus stop / traffic lights
   const carCols=['#d84a4a','#3a7ca5','#f2c14e','#7a9e7e','#e8e8e8'];
   const decorCar=cx=>{
-    if(cx<viewL-4||cx>viewR+4||OBST.some(o=>Math.abs(o.x-cx)<4))return;
+    if(cx<viewL-4||cx>viewR+4||zoneAt(cx)!=='town'||OBST.some(o=>Math.abs(o.x-cx)<4))return;
     const i=Math.abs(Math.round(cx))%5, y0=groundY+52;
     ctx.fillStyle=carCols[i];
     ctx.beginPath();ctx.roundRect(X(cx)-62,y0,124,26,9);ctx.fill();
@@ -454,7 +627,7 @@ function draw(){
     circ(X(cx)-38,y0+27,5,'#bbb');circ(X(cx)+38,y0+27,5,'#bbb');
   };
   for(let k=0;k<10;k++){decorCar(-16-24*k);decorCar(40+24*k);}
-  for(const vx of [-20.5,44.5,-68.5,92.5]){                            // vending machines
+  for(const vx of [-20.5,44.5]){                            // vending machines
     if(vx<viewL-2||vx>viewR+2)continue;
     rectW(vx-0.55,0,1.1,1.9,'#d84a4a');rectW(vx-0.4,0.9,0.8,0.8,'#dff2fb');
     rectW(vx-0.4,0.25,0.8,0.4,'#8f2f2f');
@@ -471,6 +644,86 @@ function draw(){
     rectW(tx-0.32,3.4,0.64,1.5,'#333');
     circ(X(tx),Y(4.55),7,'#e85447');circ(X(tx),Y(4.12),7,'#f2c14e');circ(X(tx),Y(3.70),7,'#3ecf6a');
   }
+
+  // zone landmarks: the scenery changes with distance and side
+  const inView=(wx,m=10)=>wx>viewL-m&&wx<viewR+m;
+  if(inView(74)){                                    // river: boat + reeds
+    ctx.fillStyle='#8a5a2b';ctx.beginPath();
+    ctx.moveTo(X(72.6),groundY+58);ctx.lineTo(X(75.4),groundY+58);
+    ctx.lineTo(X(74.8),groundY+72);ctx.lineTo(X(73.2),groundY+72);ctx.closePath();ctx.fill();
+    rectW(73.8,1.1,0.14,1.5,'#6b4a2f');
+    ctx.fillStyle='#ffffff';ctx.beginPath();
+    ctx.moveTo(X(73.95),Y(2.55));ctx.lineTo(X(73.95),Y(1.25));ctx.lineTo(X(74.9),Y(1.25));
+    ctx.closePath();ctx.fill();
+  }
+  for(const rx of [62,66,80,84])if(inView(rx,3)){    // river reeds
+    ctx.strokeStyle='#3e9e4f';ctx.lineWidth=3;
+    for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(X(rx)+i*7,groundY+44);
+      ctx.lineTo(X(rx)+i*7+3,groundY+12);ctx.stroke();}
+  }
+  for(const sx of [96,108])if(inView(sx,4)){         // rice: scarecrows
+    line(X(sx),Y(0),X(sx),Y(1.7),'#8a5a2b',5);
+    line(X(sx-0.55),Y(1.25),X(sx+0.55),Y(1.25),'#8a5a2b',5);
+    circ(X(sx),Y(1.95),11,'#f2dfae');
+    poly([[sx-0.42,2.12],[sx+0.42,2.12],[sx,2.5]],'#e8c95a');
+    rectW(sx-0.3,0.55,0.6,0.75,'#3a7ca5');
+  }
+  if(inView(101,9))house(101,5.2,4.0,'#f6e3c5','#5a6e7f');   // farmhouse
+  for(const px of [122,130,140,152])if(inView(px,6))tree(px,6.2);   // mountain pines
+  if(inView(136,10)){                                // mountain tunnel mouth
+    ctx.fillStyle='#7d8a94';ctx.beginPath();
+    ctx.moveTo(X(132),groundY);ctx.lineTo(X(132),Y(4.4));
+    ctx.quadraticCurveTo(X(136),Y(6.4),X(140),Y(4.4));ctx.lineTo(X(140),groundY);
+    ctx.closePath();ctx.fill();
+    ctx.fillStyle='#2c343a';ctx.beginPath();
+    ctx.moveTo(X(133.4),groundY);ctx.lineTo(X(133.4),Y(3.4));
+    ctx.quadraticCurveTo(X(136),Y(5.2),X(138.6),Y(3.4));ctx.lineTo(X(138.6),groundY);
+    ctx.closePath();ctx.fill();
+  }
+  if(inView(-46,10)){                                // school with clock
+    rectW(-50,0,9,5.6,'#f3e2c8');rectW(-50,5.6,9,0.35,'#b0563a');
+    for(let r=0;r<2;r++)for(let c=0;c<4;c++)rectW(-49.2+c*2.1,0.9+r*2.2,1.4,1.3,'#bfe3f5');
+    circ(X(-45.5),Y(6.6),17,'#ffffff');
+    line(X(-45.5),Y(6.6),X(-45.5),Y(6.6)-11,'#333333',3);
+    line(X(-45.5),Y(6.6),X(-45.5)+8,Y(6.6)+4,'#333333',3);
+    rectW(-45.65,5.95,0.3,0.5,'#8a5a2b');
+  }
+  if(inView(-57,10)){                                // factory chimneys + smoke
+    rectW(-61,0,7,4.2,'#c4ccd2');rectW(-61,4.2,7,0.3,'#8fa3ad');
+    rectW(-59.6,4.2,0.9,3.6,'#a85a4a');rectW(-56.4,4.2,0.9,2.9,'#a85a4a');
+    circ(X(-59.15),Y(8.3),13,'rgba(255,255,255,.85)');
+    circ(X(-58.6),Y(8.9),17,'rgba(255,255,255,.65)');
+    circ(X(-55.95),Y(7.6),11,'rgba(255,255,255,.8)');
+  }
+  if(inView(-74,12)){                                // railway crossing + train
+    rectW(-85,0.35,11,2.1,'#3a7ca5');rectW(-85,2.45,11,0.3,'#2f6484');
+    for(let c=0;c<5;c++)rectW(-84.4+c*2.1,1.35,1.5,0.85,'#dff2fb');
+    rectW(-85,0,11,0.35,'#555f68');
+    circ(X(-83),groundY+62,10,'#333333');circ(X(-76),groundY+62,10,'#333333');
+    rectW(-72.1,0,0.18,3.1,'#f2c14e');
+    line(X(-73.3),Y(2.5),X(-70.9),Y(3.3),'#333333',5);
+    line(X(-73.3),Y(3.3),X(-70.9),Y(2.5),'#333333',5);
+    circ(X(-72.55),Y(2.05),7,'#e85447');circ(X(-71.65),Y(2.05),7,'#e85447');
+  }
+  if(inView(-104,8)){                                // lighthouse
+    poly([[-104.8,0],[-103.2,0],[-103.55,5.6],[-104.45,5.6]],'#ffffff');
+    poly([[-104.62,1.6],[-103.38,1.6],[-103.5,2.9],[-104.5,2.9]],'#e85447');
+    poly([[-104.52,4.0],[-103.48,4.0],[-103.55,5.0],[-104.45,5.0]],'#e85447');
+    rectW(-104.45,5.6,0.9,0.8,'#333333');circ(X(-104),Y(6.0),9,'#ffe98a');
+    poly([[-104.7,6.4],[-103.3,6.4],[-104,7.1]],'#e85447');
+  }
+  if(inView(-114,8)){                                // sea boat
+    ctx.fillStyle='#d84a4a';ctx.beginPath();
+    ctx.moveTo(X(-116),groundY+56);ctx.lineTo(X(-112),groundY+56);
+    ctx.lineTo(X(-112.7),groundY+72);ctx.lineTo(X(-115.3),groundY+72);ctx.closePath();ctx.fill();
+    rectW(-114.1,1.2,0.16,1.9,'#6b4a2f');
+    ctx.fillStyle='#ffffff';ctx.beginPath();
+    ctx.moveTo(X(-113.9),Y(3.05));ctx.lineTo(X(-113.9),Y(1.35));ctx.lineTo(X(-112.6),Y(1.35));
+    ctx.closePath();ctx.fill();
+  }
+  // boundary signs naming each stretch
+  signPost(29.2,'商店街');signPost(59.2,'川');signPost(87.2,'田んぼ');signPost(119.2,'山');
+  signPost(-35.2,'工場');signPost(-65.2,'線路');signPost(-95.2,'海');
 
   // park contents
   slide(11);tree(16.5,4.6);tree(26.5,5.2);tree(6.5,3.8);
@@ -514,7 +767,7 @@ function draw(){
     const x=X(m);if(x<-30||x>W+30)continue;
     ctx.fillStyle=m%10===0?'#ffffff':'rgba(255,255,255,.65)';
     ctx.fillRect(x-1.5,groundY+4,3,16);
-    ctx.fillStyle=(m>=PARK_L&&m<=PARK_R)?'#2c5a2c':'#333333';
+    ctx.fillStyle=(m>=PARK_L&&m<=PARK_R)?'#2c5a2c':'rgba(20,40,60,.85)';
     ctx.fillText(m+'m',x,groundY+36);
   }
 
@@ -525,7 +778,6 @@ function draw(){
   line(X(-1.55),Y(0),X(0),Y(2.78),'#3a7ca5',7);
   line(X(1.55),Y(0),X(0),Y(2.78),'#3a7ca5',7);
   line(X(-0.98),Y(1.02),X(0.98),Y(1.02),'#3a7ca5',5);
-  line(X(-1.7),Y(2.78),X(1.7),Y(2.78),'#2f6484',7);
 
   // boy + seat, rotating rigidly with the swing (flat shapes in local frame)
   const u=f.u,v=f.v;
@@ -608,9 +860,10 @@ function loop(now){
 }
 reset();fit();requestAnimationFrame(loop);
 /* テスト用フック */
-window.__kutsutobashi={get state(){return state;},get theta(){return theta;},
+window.__kutsutobashi={get state(){return state;},get theta(){return theta;},zoneAt,
   set theta(v){theta=v;},get shoe(){return shoe;},launch,reset,step,
-  get wind(){return wind;},set wind(v){wind=v;},
+  get wind(){return wind;},set wind(v){wind=windTarget=v;windTimer=999;showWind();},
+  get camY(){return camY;},get camX(){return camX;},set camX(v){camX=v;},get soundOn(){return soundOn;},
   get shoeIdx(){return shoeIdx;},set shoeIdx(v){shoeIdx=v;showShoe();},
   get best(){return best;},get worst(){return worst;}};
 </script>
