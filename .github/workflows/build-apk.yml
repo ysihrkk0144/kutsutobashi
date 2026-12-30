@@ -1,0 +1,110 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare Android app
+        run: |
+          mkdir -p android-build/src/main/assets
+          mkdir -p android-build/src/main/java/io/github/ysihrkk0144/kutsutobashi
+          cp index.html android-build/src/main/assets/
+
+          cat > android-build/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'Kutsutobashi'
+          EOF
+
+          cat > android-build/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3'
+          }
+
+          android {
+              namespace 'io.github.ysihrkk0144.kutsutobashi'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'io.github.ysihrkk0144.kutsutobashi'
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 11
+                  versionName '0.11'
+              }
+          }
+          EOF
+
+          cat > android-build/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="ブランコ靴とばし"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:screenOrientation="sensorLandscape"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > android-build/src/main/java/io/github/ysihrkk0144/kutsutobashi/MainActivity.java <<'EOF'
+          package io.github.ysihrkk0144.kutsutobashi;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView game = new WebView(this);
+                  game.getSettings().setJavaScriptEnabled(true);
+                  game.getSettings().setDomStorageEnabled(true);
+                  setContentView(game);
+                  game.loadUrl("file:///android_asset/index.html");
+              }
+          }
+          EOF
+
+      - name: Build debug APK
+        run: gradle -p android-build assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kutsutobashi-apk
+          path: android-build/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
