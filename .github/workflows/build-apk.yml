@@ -31,8 +31,44 @@ jobs:
           mkdir -p android-build/src/main/assets
           mkdir -p android-build/src/main/java/io/github/ysihrkk0144/kutsutobashi
           cp index.html android-build/src/main/assets/
-          mkdir -p android-build/src/main/res/drawable-nodpi
-          cp icon-512.png android-build/src/main/res/drawable-nodpi/ic_launcher.png
+          mkdir -p android-build/src/main/res/drawable
+          mkdir -p android-build/src/main/res/drawable-anydpi-v26
+
+          cat > android-build/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#8ED3F8" android:pathData="M0,0H108V108H0Z"/>
+              <path android:fillColor="#FFF5B6" android:pathData="M76,27a7,7 0,1 0,14 0a7,7 0,1 0,-14 0"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M23,48l19,-6 1,3 -19,6z M20,55l21,-7 1,3 -21,7z M25,61l16,-5 1,3 -16,5z"/>
+              <path android:fillColor="#367697" android:pathData="M29,72L87,52 89,57 33,78Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M29,71L87,51 88,55 31,75Z"/>
+              <path android:fillColor="#E95346" android:pathData="M29,70L24,56Q22,49 29,46Q36,42 43,47L60,40Q67,37 73,43L83,45Q87,46 87,52Z"/>
+              <path android:fillColor="#BD3E3B" android:pathData="M44,47L60,40Q67,37 73,43L77,47 61,52Z"/>
+              <path android:fillColor="#FFF9E9" android:pathData="M39,65L54,46 59,45 53,57 72,50 73,53Z M43,48L49,46 50,49 44,51Z M50,45L56,43 57,46 51,48Z"/>
+          </vector>
+          EOF
+
+          cat > android-build/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFF5B6" android:pathData="M76,27a7,7 0,1 0,14 0a7,7 0,1 0,-14 0"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M23,48l19,-6 1,3 -19,6z M20,55l21,-7 1,3 -21,7z M25,61l16,-5 1,3 -16,5z"/>
+              <path android:fillColor="#367697" android:pathData="M29,72L87,52 89,57 33,78Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M29,71L87,51 88,55 31,75Z"/>
+              <path android:fillColor="#E95346" android:pathData="M29,70L24,56Q22,49 29,46Q36,42 43,47L60,40Q67,37 73,43L83,45Q87,46 87,52Z"/>
+              <path android:fillColor="#BD3E3B" android:pathData="M44,47L60,40Q67,37 73,43L77,47 61,52Z"/>
+              <path android:fillColor="#FFF9E9" android:pathData="M39,65L54,46 59,45 53,57 72,50 73,53Z M43,48L49,46 50,49 44,51Z M50,45L56,43 57,46 51,48Z"/>
+          </vector>
+          EOF
+
+          cat > android-build/src/main/res/drawable-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="#8ED3F8"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
 
           cat > android-build/settings.gradle <<'EOF'
           pluginManagement {
@@ -57,7 +93,7 @@ jobs:
                   applicationId 'io.github.ysihrkk0144.kutsutobashi'
                   minSdk 23
                   targetSdk 34
-                  versionCode 11
+                  versionCode 12
                   versionName '0.11'
               }
           }
@@ -110,7 +146,7 @@ jobs:
           mkdir -p "$HOME/.android"
           printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
-          
+
       - name: Build debug APK
         run: gradle -p android-build assembleDebug
 
