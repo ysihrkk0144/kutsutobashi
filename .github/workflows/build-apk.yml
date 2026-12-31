@@ -31,6 +31,8 @@ jobs:
           mkdir -p android-build/src/main/assets
           mkdir -p android-build/src/main/java/io/github/ysihrkk0144/kutsutobashi
           cp index.html android-build/src/main/assets/
+          mkdir -p android-build/src/main/res/drawable-nodpi
+          cp icon-512.png android-build/src/main/res/drawable-nodpi/ic_launcher.png
 
           cat > android-build/settings.gradle <<'EOF'
           pluginManagement {
@@ -65,6 +67,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
                   android:label="ブランコ靴とばし"
+                  android:icon="@drawable/ic_launcher"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
                   <activity
                       android:name=".MainActivity"
