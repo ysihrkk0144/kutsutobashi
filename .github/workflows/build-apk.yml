@@ -102,6 +102,15 @@ jobs:
           }
           EOF
 
+      - name: Restore Android debug signing key
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          test -n "$ANDROID_DEBUG_KEYSTORE_B64"
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          
       - name: Build debug APK
         run: gradle -p android-build assembleDebug
 
